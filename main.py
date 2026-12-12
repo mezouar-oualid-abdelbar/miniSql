@@ -47,7 +47,7 @@ def write_page(file_name, page_number, page_data):
 
     if page_number > last_page_number:
         raise ValueError(f"Page {page_number} does not exist in the file.")
-    if len(data) != PAGE_SIZE:
+    if len(page_data) != PAGE_SIZE:
         raise ValueError(f"Data must be exactly {PAGE_SIZE} bytes long.")
 
     with open(file_name, 'r+b') as f:  # Open for reading and writing in binary mode
@@ -96,7 +96,7 @@ def insert_record_data_to_page_data(page_data, record_data):
     )
 
     # insert record_data starting from free space offset
-    data_bytes = record_data.encode('utf-8') #string
+    data_bytes = record_data
     data_length = len(data_bytes)
     page_data = (
         page_data[0:free_space_offset] + data_bytes + page_data[
@@ -112,12 +112,12 @@ def insert_record_data_to_page_data(page_data, record_data):
     record_slot_position = 4092 - (record_count_offset)*4
     page_data = (
         page_data[0:record_slot_position ] + free_space_offset.to_bytes(2,'big')+ page_data[
-        record_slot_position+4:4096]
+        record_slot_position+2:4096]
     )
 
     page_data = (
-        page_data[0:record_slot_position+4] + data_length.to_bytes(2,'big') + page_data[
-        record_slot_position + 8:4096
+        page_data[0:record_slot_position+2] + data_length.to_bytes(2,'big') + page_data[
+        record_slot_position + 4:4096
     ]
     )
 
@@ -133,7 +133,7 @@ def insert_record_data_to_page_data(page_data, record_data):
     free_space_offset = free_space_offset + data_length
     free_space_offset = free_space_offset.to_bytes(2, 'big')
     page_data = (
-        page_data[0:4094] + free_space_offset + page_data[4094:4096]
+        page_data[0:4094] + free_space_offset
     )
 
     # returns he page_data with inserted record in bytes format
@@ -178,6 +178,49 @@ def insert_record_to_file(file_name, record_data):
     # write or append the page
 
 
+# def get_record_from_page(page_data, record_id):
+
+# def get_record_from_file(file_name, page_number, record_id):
+#     file_size = os.path.getsize(file_name)
+#
+#     page_count = file_size // PAGE_SIZE
+#
+#     for i in range(page_count):
+#         page_data = read_page(file_name, i)
+
+def get_all_record_from_page(page_data):
+    # Retrieve all records from the specified page_data.
+    records = []
+
+    records_count = int.from_bytes(
+        page_data[4092:4094],
+        'big'
+    )
+
+    for i in range(records_count):
+        record_offset = 4092 - (i+1)*4
+        record_start = int.from_bytes(
+            page_data[record_offset:record_offset+2],
+        )
+        record_size = int.from_bytes(
+            page_data[record_offset+2:record_offset+4],
+        )
+
+        new_record_data = page_data[record_start:record_start+record_size]
+        records.append(new_record_data)
+    return records
+def get_all_record_from_file(file_name):#select all
+    records = []
+    file_size = os.path.getsize(file_name)
+
+    page_count = file_size // PAGE_SIZE
+
+    for i in range(page_count):
+        page_data = read_page(file_name, i)
+        new_records = get_all_record_from_page(page_data)
+        records.append(new_records)
+    return records
+
 # Create the heap file
 file_name ='heapfile'
 create_heap_file(file_name)
@@ -186,12 +229,36 @@ create_heap_file(file_name)
 page_data = read_page(file_name, 0)
 free_space = Calculate_free_space(page_data)
 
-insert_record_to_file(file_name, "walid")
-insert_record_to_file(file_name, "thedoctor")
+# records = [
+#     {"id": 1, "name": "walid"},
+#     {"id": 2, "name": "the Doctor"},
+#     {"id": 3, "name": "amy"},
+#     {"id": 4, "name": "habouba"},
+#     {"id": 5, "name": "akthem"},
+#     {"id": 6, "name": "oi"}
+# ]
+
+records = [
+    "walid",
+    "the Doctor",
+    "amy",
+    "habouba",
+    "akthem",
+    "adel"
+    "oi",
+]
+
+
+for record in records:
+    # record.encode('utf-8') #string
+    insert_record_to_file(file_name,  record.encode('utf-8') )
 
 page_data = read_page(file_name, 0)
 free_space = Calculate_free_space(page_data)
 
+all_records = get_all_record_from_file(file_name);
+
+print(all_records)
 # Extract the free_space_offset
 free_space_offset = int.from_bytes(
     page_data[4094:4096],
