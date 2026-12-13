@@ -1,0 +1,22 @@
+[
+  {
+    "table_name": "Employee",
+    "file_name": "employee",
+    "fields": [
+      {"name": "id", "type": "int"},
+      {"name": "name", "type": "char" , "size": 20},
+      {"name": "salary", "type": "float"},
+      {"name": "age", "type": "int"},
+      {"name": "Location", "type": "varchar", "size":40}
+    ]
+  },
+  {
+    "table_name": "Dept",
+    "file_name": "dept",
+    "fields": [
+      {"name": "id", "type": "int"},
+      {"name": "name", "type": "char" , "size": 20},
+      {"name": "Location", "type": "varchar", "size": 20}
+    ]
+  }
+]
