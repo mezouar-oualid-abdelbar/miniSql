@@ -1,21 +1,8 @@
-import os, struct, json
+import os, struct, json, re
 
 # constants
 
 PAGE_SIZE = 4096  # Each page is 4 KB
-
-# sample rows per table
-sample_records = {
-    "Employee": [
-        {"id": 1, "name": "walid", "salary": 1000.0, "age": 25, "Location": "Ghardaia"},
-        {"id": 2, "name": "amy", "salary": 1500.5, "age": 30, "Location": "Algiers"},
-    ],
-    "Dept": [
-        {"id": 1, "name": "IT", "Location": "Floor 1"},
-        {"id": 2, "name": "HR", "Location": "Floor 2"},
-    ],
-}
-
 
 # =======================================================================================
 
@@ -26,9 +13,6 @@ def create_heap_file(file_name):
         with open(file_name, 'wb') as f:  # Open in write-binary mode
             f.write(b'\x00' * PAGE_SIZE)
 
-        print("Heap file created successfully!")
-    else:
-        print("Heap file already exists!")
 
 
 def read_page(file_name, page_number):
@@ -77,9 +61,6 @@ def write_page(file_name, page_number, page_data):
 
 with open("schema.json", "r", encoding="utf-8") as file:
     schema = json.load(file)
-
-# Access values like a standard Python dictionary
-print(schema)
 
 
 def get_table_schema(schema, table_name):
@@ -260,20 +241,121 @@ def get_all_record_from_file(file_name):  # select all
 
 # =======================================================================================
 
-# apply
+# parser
 
-for table_name, records in sample_records.items():
-    file_name = get_file_name(schema, table_name)
+TOKEN = r"""'[^']*'|"[^"]*"|!=|>=|<=|[=<>(),;*]|[^\s=<>!(),;*'"]+"""
+
+
+def parse(text):
+    tokens = [t for t in re.findall(TOKEN, text) if t != ";"]
+    words = [t.lower() for t in tokens]  # only for finding keywords
+    query = {}
+
+    if words[0] == "insert":
+        # insert into Table [(col, col)] values (v, v)
+        if words[1] != "into":
+            raise ValueError("expected INTO")
+        values_at = words.index("values")
+
+        query["operation"] = "INSERT"
+        query["table"] = tokens[2]
+        query["columns"] = [t for t in tokens[3:values_at] if t not in "(),"]
+        query["values"] = [t for t in tokens[values_at + 1:] if t not in ("(", ")", ",")]
+
+    elif words[0] == "select":
+        # select col, col from Table [where col op value [and ...]]
+        from_at = words.index("from")
+
+        query["operation"] = "SELECT"
+        query["table"] = tokens[from_at + 1]
+        query["columns"] = [t for t in tokens[1:from_at] if t != ","]
+        query["condition"] = []
+
+        rest = tokens[from_at + 2:]
+        if rest:
+            if rest[0].lower() != "where":
+                raise ValueError("expected WHERE")
+            while True:
+                part, rest = rest[1:4], rest[4:]  # rest[0] is where / and
+                if len(part) != 3:
+                    raise ValueError("incomplete condition")
+                query["condition"].append(tuple(part))
+                if not rest:
+                    break
+                if rest[0].lower() != "and":
+                    raise ValueError("expected AND")
+
+    else:
+        raise ValueError("unknown command")
+
+    return query
+
+
+# =======================================================================================
+
+# run queries
+
+def convert(value, field):
+    """Turn a token into the Python type the schema expects."""
+    if field["type"] == "int":
+        return int(value)
+    if field["type"] == "float":
+        return float(value)
+    if len(value) < 2 or value[0] not in "'\"" or value[-1] != value[0]:
+        raise ValueError(f"'{field['name']}' needs quotes")
+    return value[1:-1]
+
+
+def insert(query):
+    table = get_table_schema(schema, query["table"])
+    names = [f["name"] for f in table["fields"]]
+    columns = query["columns"] or names
+
+    if sorted(columns) != sorted(names) or len(query["values"]) != len(names):
+        raise ValueError(f"give a value for each of: {', '.join(names)}")
+
+    row = dict(zip(columns, query["values"]))
+    record = {f["name"]: convert(row[f["name"]], f) for f in table["fields"]}
+
+    file_name = table["file_name"]
     create_heap_file(file_name)
+    insert_record_to_file(file_name, encode_record(record, query["table"], schema))
+    print("1 row inserted")
 
-    # only seed an empty table, so re-running doesn't duplicate rows
-    if not get_all_record_from_file(file_name):
-        for record in records:
-            insert_record_to_file(file_name, encode_record(record, table_name, schema))
 
-    print(f"\n========== {table_name} ({file_name}) ==========\n")
+def select_all(query):
+    if query["columns"] != ["*"] or query["condition"]:
+        raise ValueError("only SELECT * FROM table is supported")
 
-    for record in get_all_record_from_file(file_name):
-        print(decode_record(record, table_name, schema))
+    file_name = get_file_name(schema, query["table"])
+    create_heap_file(file_name)
+    records = get_all_record_from_file(file_name)
 
-    print("\nid 2:", get_record_from_file(file_name, 2, table_name, schema))
+    for record in records:
+        print(decode_record(record, query["table"], schema))
+    print(f"({len(records)} rows)")
+
+
+# =======================================================================================
+
+# prompt
+
+while True:
+    try:
+        text = input("minisql> ").strip()
+    except (EOFError, KeyboardInterrupt):
+        break
+
+    if not text:
+        continue
+    if text.lower() == "exit":
+        break
+
+    try:
+        query = parse(text)
+        if query["operation"] == "INSERT":
+            insert(query)
+        else:
+            select_all(query)
+    except Exception as error:
+        print("Error:", error)
