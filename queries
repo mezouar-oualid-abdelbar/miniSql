@@ -1,0 +1,10 @@
+insert into Employee values (1, 'amir', 1000, 25, 'Batna')
+insert into Employee values (2, 'walid', 1000, 20, 'El-oued')
+insert into Employee (id,name,salary,age,location) values (3, 'zack', 1000, 20, 'Algeris')
+
+#walid
+
+insert into Employee values (4, 'sara', 1000, 22, 'Ghardaia')
+
+
+select * from Employee
